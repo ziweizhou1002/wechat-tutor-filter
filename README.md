@@ -1,20 +1,34 @@
-# WeChat Tutor Filter · 微信群智能筛选与 Bark 推送守护工具
+<div align="center">
 
-基于 **TraceMemo 本地只读接口 + 高德地图通勤测算 + DeepSeek 语义审核 + Windows 原生弹窗 / Bark 手机推送** 的微信群消息自动化降噪工具。
+# WeChat Tutor Filter
 
-> **严格只读声明**：本工具仅通过 TraceMemo 本地 Reader 接口读取指定群聊的历史消息缓存，**绝不向任何微信群或联系人发送任何消息**，不模拟鼠标键盘操作微信客户端，无封号风险。
+**基于本地只读接口、高德通勤测算与大模型的微信群智能筛选与 Bark 推送守护工具**
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
+[![LLM](https://img.shields.io/badge/LLM-DeepSeek%20API-4D6BFE)](https://platform.deepseek.com/)
+[![Map](https://img.shields.io/badge/Map-高德%20Web%20API-00B578)](https://lbs.amap.com/)
+[![License](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
+
+</div>
+
+> [!IMPORTANT]
+> **严格本地只读 · 零封号风险**：本工具仅通过 TraceMemo 本地 Reader 接口读取指定群聊的离线消息缓存，**绝不向任何微信群或联系人发送任何消息**，也不模拟鼠标键盘操作微信客户端，可放心长期后台运行。
+
+> [!TIP]
+> **不止于家教群**：整套「本地只读拉取 → 规则初筛与去重 → 通勤评估 → LLM JSON 复核 → 桌面归档 + 手机推送」管道高度解耦。只需调整过滤关键词与 Prompt，即可一键复用于**租房群降噪、二手闲置监控、校招/实习内推群筛选**等高频信息场景。
 
 ---
 
 ## 核心特性
 
-- **安全自动鉴权**：支持通过 Windows `DPAPI` + `AES-GCM` 自动从本地 TraceMemo 安全存储中解密读取 API Token，也可在 `.env` 中手动指定。
-- **高精度通勤一票否决**：集成高德地图地理编码与公交/地铁综合路径规划，自动计算「骑行直达」或「地铁乘车 + 末端步行/骑行平均接驳时间」，超出 60 分钟的单子在调用大模型前直接淘汰，节省 Token 费用。
-- **两遍扫描与已关闭单号自动清理**：自动识别群内管理员发布的「结束 / 停止对接」通知，不仅跳过已关闭新单，还会回溯清理桌面结果文件中已过期的旧单。
-- **多维度严格去重**：结合消息 ID 游标、订单编号集合与标点归一化的内容 MD5 指纹，确保同一单号或转发重复单不重复打扰。
-- **结构化 AI 复核**：通过 DeepSeek `json_object` 模式校验科目、年级、时薪、授课时间，自动提取关键字段并生成核心速览。
-- **双端即时提醒**：命中后自动追加写入桌面文本清单，同时触发 **Windows 原生 Toast 弹窗** 与 **iOS/Android Bark 手机推送**。
-- **静默后台守护**：内置 Windows 单实例互斥锁（`CreateMutexW`），支持 `--daemon` 常驻模式与 Windows 任务计划每 5 分钟静默轮询。
+- **安全自动鉴权**：支持通过 Windows `DPAPI` + `AES-GCM` 自动从本地 TraceMemo 安全存储中解密提取 API Token，也支持在 `.env` 中手动指定。
+- **高德通勤一票否决**：先由高德地理编码与公交路径规划 API 测算「骑行直达」或「地铁乘车 + 末端步行/骑行平均接驳时间」，超出 60 分钟的远郊单在调用大模型前直接拦截，节省 Token 开销。
+- **两遍扫描与结单自动清理**：自动识别管理员发布的「结束 / 停止对接」通知，既跳过已结束的新消息，也会回溯清理桌面清单中已过期或超时的旧条目。
+- **多维度严格去重**：结合消息 ID 游标、订单编号集合与标点归一化的内容 MD5 指纹，避免群内重复转发刷屏。
+- **结构化 AI 复核**：调用 DeepSeek `json_object` 模式精确校验科目、年级、时薪与授课时段，自动提炼核心速览并标注口语等特殊要求。
+- **双端即时提醒**：命中订单后同步追加到桌面清单文件，并触发 **Windows 原生 Toast 弹窗** 与 **iOS/Android Bark 手机推送**。
+- **静默后台守护**：内置 Windows 单实例互斥锁（`CreateMutexW`），支持 `--daemon` 常驻轮询与 Windows 计划任务每 5 分钟静默触发。
 
 ---
 
@@ -22,28 +36,93 @@
 
 ```mermaid
 flowchart TD
-    A["Windows 计划任务 / 后台守护进程"] --> B["确保 TraceMemo 本地 Reader 运行"]
-    B --> C["DPAPI + AES-GCM 解密本地 Token"]
-    C --> D["只读拉取目标群聊消息 GET /api/v1/chatlog"]
-    D --> E["阶段 1：扫描管理员结单消息，更新 closed_orders"]
-    E --> F["阶段 2：本地高速初筛（广告/科目/年级/时薪）"]
-    F --> G["单号 & 内容 MD5 指纹去重 + 性别/口语规则解析"]
-    G --> H{"高德通勤测算 <= 60 min?"}
-    H -- "否（超距/超时）" --> Z["直接拦截跳过"]
-    H -- "是 / 线上 / 待确认" --> I["DeepSeek 结构化 JSON 语义复核"]
-    I -- "match = true" --> J["写入桌面清单 + Windows Toast + Bark 手机推送"]
-    J --> K["清理桌面已结单/超时条目 & 持久化 state.json"]
+    A["Windows 计划任务或后台守护进程"] --> B["检查并保活 TraceMemo 本地 Reader"]
+    B --> C["DPAPI 与 AES-GCM 解密本地 Token"]
+    C --> D["只读拉取目标群消息 GET chatlog"]
+    D --> E["阶段一 扫描管理员结单消息并更新关闭列表"]
+    E --> F["阶段二 本地初筛 广告 科目 年级 时薪"]
+    F --> G["单号与 MD5 指纹去重 并校验性别与口语规则"]
+    G --> H{"高德通勤测算 是否在 60 分钟内"}
+    H -->|"超时或超距"| Z["直接拦截跳过"]
+    H -->|"合规或线上"| I["DeepSeek 结构化 JSON 语义复核"]
+    I -->|"匹配通过"| J["写入桌面清单 并触发 Toast 与 Bark 推送"]
+    I -->|"不符合条件"| Z
+    J --> K["清理桌面已结单或超时条目 并保存 state.json"]
 ```
 
 ---
 
-## 通用化扩展（不止于家教群）
+## 效果预览（脱敏模拟样例）
 
-虽然默认规则针对高校兼职家教场景编写，但整套 **「本地只读拉取 → 正则初筛与去重 → 地理通勤评估 → LLM JSON 审核 → 桌面归档与 Bark 推送」** 管道高度通用。只需修改 `filter_tutor.py` 中的 `local_quick_filter()` 与 `ask_deepseek_filter()` 提示词，即可快速复用至：
+以下均为完全虚构的示例数据，用于展示命中筛选后的双端提醒效果：
 
-- **租房群降噪**：按目标地铁站通勤时间筛选个人直租房源，过滤中介广告；
-- **二手闲置群监控**：按品类、价格区间与自提距离监控毕业甩卖/数码出物信息；
-- **实习 / 校招内推群筛选**：按岗位关键词、城市与截止状态自动归档有效内推码。
+### 1. 手机 Bark 推送通知样例
+
+```text
+标题：【家教·⚡物理】高一物理同步辅导
+分组：家教
+正文：
+单号：108866
+科目：高一物理
+时薪：150元/小时（每次2小时，300元/次）
+时间：每周六上午 9:00-11:00
+地点：北京市海淀区某小区
+通勤：地铁乘车及换乘约24分(至某地铁站) + 接驳约11.0分(距站1.4km) = 全程约35.0分钟 <= 60分钟
+要求：男女不限，重点理工科院校在校生，有高中物理辅导经验优先
+```
+
+### 2. 桌面待处理清单片段样例（默认写入桌面 `家教筛选结果.txt`）
+
+```text
+=================================================================
+⚡ 【物理核心单】（正常推送 + 弹窗提醒 + Bark推送）
+【发现时间】：2026-11-28 19:30:12
+【消息时间】：2026-11-28 19:28:05（单号：108866）
+【审核状态】：已通过 高德测距 + DeepSeek 智能语义 双重严审
+【核心速览】：【⚡物理】海淀区某小区高一物理周末班，150元/小时，地铁全程约35分钟
+【年级科目】：高一物理
+【课酬报价】：150元/小时
+【辅导时间】：每周六上午 9:00-11:00
+【上课地址】：北京市海淀区某小区
+【通勤测算】：符合（地铁乘车及换乘约24分 + 接驳约11.0分 = 全程约35.0分钟 <= 60分钟）
+【审核原因】：科目为物理、年级为高一、时薪150元达标、时间在周末、通勤35分钟符合要求。
+----------------- 原始群消息 -----------------
+108866号家教：海淀区某小区附近，高一物理辅导，周六上午两小时，150/小时，要求重点大学理科学员，男女不限，有经验优先。
+=================================================================
+```
+
+---
+
+## 目录结构
+
+```text
+wechat-tutor-filter/
+├── filter_tutor.py             # 核心主程序（只读拉取、规则初筛、高德测距、DeepSeek 复核、双端推送）
+├── .env.example                # 环境变量配置模板（含全部配置项占位符与中文注释）
+├── requirements.txt            # Python 第三方依赖声明（requests, cryptography）
+├── setup_task.bat              # 一键生成 task.xml 并注册 Windows 每 5 分钟计划任务
+├── task.xml.example            # Windows 计划任务 XML 脱敏模板（自动替换本机路径与用户）
+├── register_task_elevated.vbs  # 提权运行 setup_task.bat 的辅助脚本
+├── start_daemon.vbs            # 无黑框后台常驻启动脚本（--daemon 模式）
+├── launch_tracememo.vbs        # 按 .env 中的 TRACEMEMO_EXE_PATH 启动 TraceMemo
+├── LICENSE                     # MIT 开源协议
+├── README.md                   # 项目说明文档
+│
+│  # 以下为本地运行后生成且已被 .gitignore 严格排除的隐私/状态文件：
+├── .env                        # [Ignored] 真实 API Key、目标群号与个人坐标配置
+├── state.json                  # [Ignored] 运行状态持久化（游标 ID、去重指纹、已关闭单号列表）
+├── task.xml                    # [Ignored] 由 setup_task.bat 动态生成的本机计划任务配置
+└── tutor_filter.log            # [Ignored] 运行日志
+```
+
+---
+
+## 通用化扩展指南
+
+如果需要将该工具迁移到其他微信群信息流降噪场景，只需修改 [`filter_tutor.py`](filter_tutor.py) 中的两处函数即可：
+
+1. **前置规则初筛 `local_quick_filter()`**：替换关键词白名单/黑名单（如把科目/年级过滤改为租房预算、户型、区域或岗位关键词），先用零成本正则过滤掉 90% 的无关消息。
+2. **大模型复核 `ask_deepseek_filter()`**：修改 `system_prompt` 中的判断标准与返回的 JSON 字段含义（例如提取 `rent_price`、`subway_station`、`company_role` 等）。
 
 ---
 
@@ -51,10 +130,10 @@ flowchart TD
 
 ### 1. 环境准备
 
-- Windows 10 / 11
-- Python 3.10 及以上（推荐 3.11）
-- 本地已安装并可运行 [TraceMemo](https://github.com/lc044/WeChatMsg)（提供本地只读 API，默认端口 `6131`）
-- DeepSeek API Key 与高德地图 Web 服务 API Key（Bark Key 为可选）
+- **操作系统**：Windows 10 / 11
+- **Python**：3.10 及以上（推荐 3.11）
+- **本地数据源**：已安装并开启 [TraceMemo](https://github.com/lc044/WeChatMsg)（提供本地只读 API，默认端口 `6131`）
+- **外部 API**：[DeepSeek API Key](https://platform.deepseek.com/) 与 [高德开放平台 Web 服务 Key](https://lbs.amap.com/)（Bark Key 为可选）
 
 ### 2. 安装依赖
 
@@ -64,7 +143,7 @@ pip install -r requirements.txt
 
 ### 3. 配置环境变量
 
-将 `.env.example` 复制为 `.env`，并按实际需求填写配置：
+复制模板并填入你自己的真实配置：
 
 ```powershell
 copy .env.example .env
@@ -88,9 +167,9 @@ copy .env.example .env
 | `FILTER_MIN_HOURLY_PRICE` | 否 | 最低时薪门槛（元/小时） | `120` |
 | `BARK_KEY` | 否 | iOS/Android Bark App 推送 Key | `your-bark-device-key` |
 
-### 4. 运行方式
+### 4. 运行与后台部署
 
-- **单次运行（增量检查）**：
+- **单次增量检查**：
   ```powershell
   python filter_tutor.py
   ```
@@ -98,21 +177,21 @@ copy .env.example .env
   ```powershell
   python filter_tutor.py --manual
   ```
-- **前台/后台常驻守护（每 5 分钟轮询）**：
+- **常驻守护轮询（每 5 分钟一次）**：
   ```powershell
   python filter_tutor.py --daemon
-  # 或双击无黑框后台启动
+  # 或直接双击无黑框后台运行
   start_daemon.vbs
   ```
-- **注册 Windows 计划任务（推荐，开机/定时自动运行）**：
-  直接运行 `setup_task.bat`（如需提权可双击 `register_task_elevated.vbs`）。脚本会自动定位本机 `pythonw.exe` 与当前目录，基于 `task.xml.example` 生成本机 `task.xml` 并注册每 5 分钟执行一次的 `WeChatTutorFilter` 任务。
+- **注册 Windows 计划任务（推荐）**：
+  双击运行 `setup_task.bat`（若需管理员权限可运行 `register_task_elevated.vbs`）。脚本会自动识别当前目录与 `pythonw.exe` 路径，基于 `task.xml.example` 生成本机 `task.xml` 并注册每 5 分钟执行一次的 `WeChatTutorFilter` 定时任务。
 
 ---
 
 ## 免责声明
 
-本项目仅供个人效率提升与本地离线数据整理学习使用。使用者应严格遵守相关即时通讯软件的使用条款、当地法律法规及个人隐私保护规范，切勿将本工具用于任何未经授权的数据采集、群发骚扰或商业用途。因使用本项目产生的任何风险由使用者自行承担。
+本项目仅供个人效率提升与本地离线数据整理学习使用。使用者应严格遵守相关软件使用条款、当地法律法规及个人隐私保护规范，切勿将本工具用于任何未经授权的数据采集、群发骚扰或商业用途。因使用本项目产生的任何风险由使用者自行承担。
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+基于 [MIT License](LICENSE) 开源。
