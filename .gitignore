@@ -1,0 +1,17 @@
+# Local secrets & runtime state
+.env
+state.json
+task.xml
+
+# Logs & temporary outputs
+*.log
+*.txt
+!requirements.txt
+
+# Python / Editor / Backup artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.vscode/
+*.bak
